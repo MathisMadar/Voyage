@@ -103,7 +103,9 @@
       </div>
       <!-- Retour prévu dont la date de fin est passée : ajoute le séjour en un toucher -->
       <button type="button" id="f-ajouter-prevu" class="secondaire" hidden></button>
-      <div class="champ"><span id="f-dates-titre">Dates du séjour</span>
+      <!-- Avec déjà un séjour : un simple lien, les champs Du / Au apparaissent au toucher -->
+      <button type="button" id="f-ajouter-sejour" class="lien">+ Ajouter un séjour</button>
+      <div id="f-dates-bloc" class="champ"><span id="f-dates-titre">Dates du séjour</span>
         <div class="dates">
           <label>Du <input type="date" id="f-debut"></label>
           <label>Au <input type="date" id="f-fin"></label>

@@ -505,7 +505,21 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
   border-radius: 10px;
   background: var(--surface);
   font-size: .9rem;
+  resize: none;      /* pas de poignée : la case s'agrandit toute seule */
+  overflow: hidden;
 }
+/* Notes enregistrées d'un séjour : du vrai texte, à toucher pour modifier */
+.sejour-texte {
+  margin: 0 8px 0 0;
+  white-space: pre-wrap;
+  font-size: .92rem;
+  line-height: 1.4;
+  color: var(--texte);
+  cursor: text;
+}
+.sejours li.prevu .sejour-texte { color: var(--accent); }
+.sejours li .sejour-lien { align-self: flex-start; padding: 0; font-size: .85rem; }
+#f-ajouter-sejour { align-self: flex-start; padding: 0; font-size: .95rem; color: var(--accent); }
 .retour { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #f-retour { color: var(--accent); border-color: var(--accent); }
 

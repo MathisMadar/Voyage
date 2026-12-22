@@ -545,6 +545,8 @@ function ouvrirFiche(id, nouveau) {
   if (id && brouillon.mot) $("f-mot-lu").textContent = `« ${brouillon.mot} » — ${PERSONNES[brouillon.ajoutePar] || ""}`;
   $("f-visite").checked = !!brouillon.visite;
   brouillon.sejours = sejoursDe(brouillon).map((x) => ({ ...x }));
+  notesEnEdition = new Set();
+  datesOuvertes = false;
   $("f-debut").value = "";
   $("f-fin").value = "";
   $("f-fin").min = "";
@@ -591,8 +593,20 @@ $("f-visite").onchange = () => {
 const plusieursSejours = () => $("f-visite").checked
   && (brouillon.sejours.length >= 2 || (brouillon.sejours.length >= 1 && !!brouillon.retour));
 
-// Une ligne de « Nos séjours » : dates (et ✕), puis sa petite case de notes si besoin
-function ligneSejour(titre, note, placeholder, majNote, retirer) {
+// Notes de séjour ouvertes en modification depuis l'ouverture de la fiche (les autres : texte simple)
+let notesEnEdition = new Set();
+// Champs Du / Au dépliés avec « + Ajouter un séjour »
+let datesOuvertes = false;
+
+// Case de notes qui s'agrandit toute seule avec le texte
+function ajusterHauteur(zone) {
+  zone.style.height = "auto";
+  zone.style.height = `${zone.scrollHeight}px`;
+}
+
+// Une ligne de « Nos séjours » : dates (et ✕), puis ses notes si besoin.
+// Notes enregistrées : texte simple, à toucher pour modifier ; sans note : un lien discret.
+function ligneSejour(cle, titre, note, placeholder, majNote, retirer) {
   const li = document.createElement("li");
   const tete = document.createElement("div");
   tete.className = "sejour-tete";
@@ -608,13 +622,36 @@ function ligneSejour(titre, note, placeholder, majNote, retirer) {
   li.appendChild(tete);
   if (majNote) {
     li.classList.add("avec-note");
-    const zone = document.createElement("textarea");
-    zone.className = "sejour-note";
-    zone.rows = 2;
-    zone.value = note || "";
-    zone.placeholder = placeholder;
-    zone.oninput = () => majNote(zone.value);
-    li.appendChild(zone);
+    const modifier = () => {
+      notesEnEdition.add(cle);
+      majSejours();
+      const zone = $("f-sejours").querySelector(`textarea[data-cle="${cle}"]`);
+      zone?.focus();
+    };
+    if (notesEnEdition.has(cle)) {
+      const zone = document.createElement("textarea");
+      zone.className = "sejour-note";
+      zone.dataset.cle = cle;
+      zone.rows = 2;
+      zone.value = note || "";
+      zone.placeholder = placeholder;
+      zone.oninput = () => { majNote(zone.value); ajusterHauteur(zone); };
+      li.appendChild(zone);
+      requestAnimationFrame(() => ajusterHauteur(zone));
+    } else if (note?.trim()) {
+      const texte = document.createElement("p");
+      texte.className = "sejour-texte";
+      texte.textContent = note;
+      texte.onclick = modifier;
+      li.appendChild(texte);
+    } else {
+      const lien = document.createElement("button");
+      lien.type = "button";
+      lien.className = "lien sejour-lien";
+      lien.textContent = `+ ${placeholder.replace("…", "")}`;
+      lien.onclick = modifier;
+      li.appendChild(lien);
+    }
   }
   return li;
 }
@@ -624,21 +661,26 @@ function majSejours() {
   ul.innerHTML = "";
   const avecNotes = plusieursSejours();
   brouillon.sejours.forEach((sejour, i) => {
-    ul.appendChild(ligneSejour(formaterSejour(sejour), sejour.note, "Ce qu'on a fait…",
+    ul.appendChild(ligneSejour(`${sejour.debut}|${sejour.fin}`, formaterSejour(sejour), sejour.note, "Ce qu'on a fait…",
       avecNotes && ((v) => { sejour.note = v; }),
       () => { brouillon.sejours.splice(i, 1); majSejours(); }));
   });
   // Le retour programmé, avec ce qu'on prévoit d'y faire
   if (avecNotes && brouillon.retour) {
-    const li = ligneSejour(datesEnvisagees(brouillon) ? `Prévu · ${datesEnvisagees(brouillon)}` : "Prochain séjour",
+    const li = ligneSejour("prevu", datesEnvisagees(brouillon) ? `Prévu · ${datesEnvisagees(brouillon)}` : "Prochain séjour",
       brouillon.envisageNote, "Ce qu'on prévoit d'y faire…", (v) => { brouillon.envisageNote = v; });
     li.classList.add("prevu");
     ul.appendChild(li);
   }
   $("f-sejours-bloc").hidden = !brouillon.sejours.length;
   $("f-dates-titre").textContent = brouillon.sejours.length ? "Ajouter un séjour" : "Dates du séjour";
+  // Premier séjour : les champs tout de suite ; sinon un lien qui les déplie
+  const replie = brouillon.sejours.length > 0 && !datesOuvertes && !$("f-debut").value;
+  $("f-ajouter-sejour").hidden = !replie;
+  $("f-dates-bloc").hidden = replie;
   majNotes();
 }
+$("f-ajouter-sejour").onclick = () => { datesOuvertes = true; majSejours(); };
 
 // Champ de notes général : plus court et « Notes générales » quand chaque séjour a les siennes
 function majNotes() {
