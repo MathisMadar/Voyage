@@ -619,7 +619,38 @@ function majRetour() {
     : "";
   // On peut annuler un retour accepté, ou sa propre proposition (l'autre répond avec la bannière)
   $("f-retour-annuler").hidden = !(l.retour === "oui" || retourEnAttente(l));
+  // Le voyage prévu est passé : on propose d'en faire un séjour
+  const prevuPasse = enregistreVisite && !!l.retour && !!l.envisageDebut
+    && (l.envisageFin || l.envisageDebut) < aujourdhui();
+  $("f-ajouter-prevu").hidden = !prevuPasse;
+  if (prevuPasse) $("f-ajouter-prevu").textContent = `Ajouter le séjour du ${datesEnvisagees(l)}`;
 }
+
+// Date du jour sur l'appareil, au format AAAA-MM-JJ
+function aujourdhui() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Écrit tout de suite : le séjour prévu rejoint « Nos séjours », le retour est terminé
+$("f-ajouter-prevu").onclick = async () => {
+  const l = lieux[ficheId];
+  if (!l?.envisageDebut) return;
+  const sejour = { debut: l.envisageDebut, fin: l.envisageFin || l.envisageDebut };
+  const sejours = sejoursDe(l).filter((x) => x.debut !== sejour.debut || x.fin !== sejour.fin);
+  sejours.push(sejour);
+  sejours.sort((a, b) => a.debut.localeCompare(b.debut));
+  await update(ref(db, `${cheminLieux}/${ficheId}`), {
+    sejours, dateDebut: null, dateFin: null,
+    retour: null, retourPar: null, formule: null, envisageDebut: null, envisageFin: null,
+  });
+  // La fiche ouverte suit : séjour ajouté dans la liste, plus de retour prévu
+  brouillon.sejours.push(sejour);
+  brouillon.sejours.sort((a, b) => a.debut.localeCompare(b.debut));
+  Object.assign(brouillon, { retour: null, retourPar: null, envisageDebut: null, envisageFin: null });
+  majSejours();
+  majRetour();
+};
 
 // Écrit tout de suite, à part du reste de la fiche
 $("f-retour").onclick = async () => {
