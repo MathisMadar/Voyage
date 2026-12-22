@@ -462,7 +462,8 @@ function elementLieu(id, l, passe) {
   li.querySelector(".lieu-attente").textContent = `En attente de ${autre()}`;
   const projet = !passe && [FORMULES[l.formule]?.label,
     l.envisageDebut && formaterSejour({ debut: l.envisageDebut, fin: l.envisageFin })].filter(Boolean).join(" · ");
-  li.querySelector("small").textContent = projet || (l.note ? l.note.split("\n")[0] : "");
+  const noteSejour = [...sejoursDe(l)].reverse().find((x) => x.note)?.note || "";
+  li.querySelector("small").textContent = projet || (l.note || noteSejour).split("\n")[0];
   li.onclick = () => {
     carte.flyTo([l.lat, l.lng], Math.max(carte.getZoom(), 6));
     ouvrirFiche(id);
@@ -575,9 +576,7 @@ function majPasseAvenir() {
   const visite = $("f-visite").checked;
   $("f-bloc-passe").hidden = !visite;
   $("f-bloc-avenir").hidden = visite;
-  $("f-note").placeholder = visite
-    ? "Ce qu'on a fait, nos souvenirs, nos bonnes adresses…"
-    : "Ce qu'on veut y faire, une idée…";
+  majSejours(); // affiche ou non les notes par séjour, et ajuste le champ de notes général
 }
 $("f-visite").onchange = () => {
   if ($("f-visite").checked && !$("f-debut").value && $("f-env-debut").value) {
@@ -588,22 +587,67 @@ $("f-visite").onchange = () => {
 };
 
 // Liste des séjours (✕ pour en retirer un, pris en compte à l'enregistrement)
-function majSejours() {
-  const ul = $("f-sejours");
-  ul.innerHTML = "";
-  brouillon.sejours.forEach((sejour, i) => {
-    const li = document.createElement("li");
-    li.textContent = formaterSejour(sejour);
+// Plusieurs séjours, ou un séjour et un retour programmé : chaque séjour a ses propres notes
+const plusieursSejours = () => $("f-visite").checked
+  && (brouillon.sejours.length >= 2 || (brouillon.sejours.length >= 1 && !!brouillon.retour));
+
+// Une ligne de « Nos séjours » : dates (et ✕), puis sa petite case de notes si besoin
+function ligneSejour(titre, note, placeholder, majNote, retirer) {
+  const li = document.createElement("li");
+  const tete = document.createElement("div");
+  tete.className = "sejour-tete";
+  tete.textContent = titre;
+  if (retirer) {
     const x = document.createElement("button");
     x.type = "button";
     x.textContent = "✕";
     x.setAttribute("aria-label", "Retirer ce séjour");
-    x.onclick = () => { brouillon.sejours.splice(i, 1); majSejours(); };
-    li.appendChild(x);
-    ul.appendChild(li);
+    x.onclick = retirer;
+    tete.appendChild(x);
+  }
+  li.appendChild(tete);
+  if (majNote) {
+    li.classList.add("avec-note");
+    const zone = document.createElement("textarea");
+    zone.className = "sejour-note";
+    zone.rows = 2;
+    zone.value = note || "";
+    zone.placeholder = placeholder;
+    zone.oninput = () => majNote(zone.value);
+    li.appendChild(zone);
+  }
+  return li;
+}
+
+function majSejours() {
+  const ul = $("f-sejours");
+  ul.innerHTML = "";
+  const avecNotes = plusieursSejours();
+  brouillon.sejours.forEach((sejour, i) => {
+    ul.appendChild(ligneSejour(formaterSejour(sejour), sejour.note, "Ce qu'on a fait…",
+      avecNotes && ((v) => { sejour.note = v; }),
+      () => { brouillon.sejours.splice(i, 1); majSejours(); }));
   });
+  // Le retour programmé, avec ce qu'on prévoit d'y faire
+  if (avecNotes && brouillon.retour) {
+    const li = ligneSejour(datesEnvisagees(brouillon) ? `Prévu · ${datesEnvisagees(brouillon)}` : "Prochain séjour",
+      brouillon.envisageNote, "Ce qu'on prévoit d'y faire…", (v) => { brouillon.envisageNote = v; });
+    li.classList.add("prevu");
+    ul.appendChild(li);
+  }
   $("f-sejours-bloc").hidden = !brouillon.sejours.length;
   $("f-dates-titre").textContent = brouillon.sejours.length ? "Ajouter un séjour" : "Dates du séjour";
+  majNotes();
+}
+
+// Champ de notes général : plus court et « Notes générales » quand chaque séjour a les siennes
+function majNotes() {
+  const avecNotes = plusieursSejours();
+  $("f-note-titre").textContent = avecNotes ? "Notes générales" : "Notes";
+  $("f-note").rows = avecNotes ? 2 : 4;
+  $("f-note").placeholder = avecNotes ? "Bonnes adresses, idées pour la prochaine fois…"
+    : $("f-visite").checked ? "Ce qu'on a fait, nos souvenirs, nos bonnes adresses…"
+    : "Ce qu'on veut y faire, une idée…";
 }
 
 // « Y retourner » : seulement pour un lieu déjà enregistré comme visité
@@ -637,17 +681,19 @@ $("f-ajouter-prevu").onclick = async () => {
   const l = lieux[ficheId];
   if (!l?.envisageDebut) return;
   const sejour = { debut: l.envisageDebut, fin: l.envisageFin || l.envisageDebut };
+  const notePrevue = (brouillon.envisageNote ?? l.envisageNote ?? "").trim();
+  if (notePrevue) sejour.note = notePrevue;
   const sejours = sejoursDe(l).filter((x) => x.debut !== sejour.debut || x.fin !== sejour.fin);
   sejours.push(sejour);
   sejours.sort((a, b) => a.debut.localeCompare(b.debut));
   await update(ref(db, `${cheminLieux}/${ficheId}`), {
     sejours, dateDebut: null, dateFin: null,
-    retour: null, retourPar: null, formule: null, envisageDebut: null, envisageFin: null,
+    retour: null, retourPar: null, formule: null, envisageDebut: null, envisageFin: null, envisageNote: null,
   });
   // La fiche ouverte suit : séjour ajouté dans la liste, plus de retour prévu
-  brouillon.sejours.push(sejour);
+  brouillon.sejours.push({ ...sejour });
   brouillon.sejours.sort((a, b) => a.debut.localeCompare(b.debut));
-  Object.assign(brouillon, { retour: null, retourPar: null, envisageDebut: null, envisageFin: null });
+  Object.assign(brouillon, { retour: null, retourPar: null, envisageDebut: null, envisageFin: null, envisageNote: null });
   majSejours();
   majRetour();
 };
@@ -657,12 +703,14 @@ $("f-retour").onclick = async () => {
   brouillon.retour = "propose";
   brouillon.retourPar = moi;
   majRetour();
+  majSejours();
   await update(ref(db, `${cheminLieux}/${ficheId}`), { retour: "propose", retourPar: moi });
 };
 $("f-retour-annuler").onclick = async () => {
   brouillon.retour = null;
   brouillon.retourPar = null;
   majRetour();
+  majSejours();
   await update(ref(db, `${cheminLieux}/${ficheId}`), { retour: null, retourPar: null });
 };
 
@@ -687,7 +735,10 @@ $("fiche").addEventListener("submit", async (e) => {
     alert("La date de fin est avant la date de début.");
     return;
   }
-  const sejours = visite ? [...brouillon.sejours, ...(nouveauSejour ? [nouveauSejour] : [])] : [];
+  // Pendant un retour programmé, ce qu'on prévoyait d'y faire devient la note du nouveau séjour
+  if (nouveauSejour && brouillon.retour && brouillon.envisageNote?.trim()) nouveauSejour.note = brouillon.envisageNote;
+  const sejours = (visite ? [...brouillon.sejours, ...(nouveauSejour ? [nouveauSejour] : [])] : [])
+    .map(({ debut, fin, note }) => (note?.trim() ? { debut, fin, note: note.trim() } : { debut, fin }));
   sejours.sort((a, b) => a.debut.localeCompare(b.debut));
   const donnees = {
     nom: $("f-nom").value.trim(),
@@ -722,6 +773,8 @@ $("fiche").addEventListener("submit", async (e) => {
   } else if (!retourPrevu) {
     Object.assign(donnees, { formule: null, envisageDebut: null, envisageFin: null });
   }
+  // Notes prévues : seulement pendant un retour programmé
+  donnees.envisageNote = retourPrevu ? brouillon.envisageNote?.trim() || null : null;
   // Nouveau séjour ajouté (on y est retournés) ou plus visité : le retour prévu est terminé
   if (nouveauSejour || !visite) Object.assign(donnees, { retour: null, retourPar: null });
   if (!donnees.nom) return;
